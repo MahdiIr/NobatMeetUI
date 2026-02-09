@@ -1,0 +1,8 @@
+{
+  "name": "NobatMeet",
+  "description": "A NobatMeet video conferencing application integrated with the NobatPro appointment system.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}
