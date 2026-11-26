@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-d
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Dashboard from './pages/Dashboard';
 import MeetingRoom from './pages/MeetingRoom';
+import RohamJoin from './pages/RohamJoin';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import AdminDashboard from './pages/AdminDashboard'; // Import AdminDashboard
@@ -54,6 +55,7 @@ const App: React.FC = () => {
           } />
           
           {/* Meeting Route - Root level dynamic path (e.g., localhost:3000/abc-def-ghi) */}
+          <Route path="/integrations/roham/join" element={<RohamJoin />} />
           <Route path="/:code" element={<MeetingRoom />} />
           
           <Route path="*" element={<div className="text-white p-10 bg-[#202124] h-screen">404 - Not Found</div>} />

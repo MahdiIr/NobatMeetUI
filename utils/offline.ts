@@ -1,6 +1,6 @@
 
 export const generateAvatar = (name: string): string => {
-  const initials = name ? name.charAt(0).toUpperCase() : '?';
+  const initials = name ? Array.from(name)[0].toUpperCase() : '?';
   // Material Design colors typical for Google products
   const colors = [
     '#d93025', // Red
@@ -16,7 +16,7 @@ export const generateAvatar = (name: string): string => {
   const svg = `
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
       <rect width="100" height="100" fill="${color}" />
-      <text x="50" y="50" dy=".35em" text-anchor="middle" fill="white" font-family="sans-serif" font-size="45" font-weight="500">${initials}</text>
+      <text x="50" y="50" dy=".35em" text-anchor="middle" fill="white" font-family="sans-serif" font-size="45" font-weight="500">${Array.from(initials, letter => '&#' + letter.codePointAt(0) + ';').join('')}</text>
   </svg>
   `;
   

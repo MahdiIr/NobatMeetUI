@@ -10,6 +10,7 @@ import { X, MicOff, Loader2, Send, Clock, Hand, Ban, Lock, MonitorUp, Settings, 
 import { generateAvatar } from '../utils/offline';
 import { useAuth, api } from '../context/AuthContext';
 import { Participant, UserRole, SubscriptionTier } from '../types';
+import type { RohamMeetingSession } from './RohamJoin';
 
 // --- Mini Control Panel Component (For PiP) ---
 const MiniControlPanel = ({ 
@@ -41,13 +42,14 @@ const PhoneOffIcon = ({size}: {size: number}) => (
 );
 
 
-const MeetingRoom: React.FC = () => {
-  const { code } = useParams<{ code: string }>();
+const MeetingRoom: React.FC<{rohamSession?: RohamMeetingSession}> = ({rohamSession}) => {
+  const { code: publicCode } = useParams<{ code: string }>();
+  const code = rohamSession?.room ?? publicCode;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const isStealth = searchParams.get('stealth') === 'true';
-  const isUserAdmin = user?.role === UserRole.Admin || isStealth;
+  const isStealth = !rohamSession && searchParams.get('stealth') === 'true';
+  const isUserAdmin = !rohamSession && (user?.role === UserRole.Admin || isStealth);
 
   // --- Use Custom Hook ---
   const {
@@ -67,7 +69,7 @@ const MeetingRoom: React.FC = () => {
       networkQualities,
       chatSettings,
       captions, isCaptionsEnabled, toggleCaptions
-  } = useVideoMeeting(code, isStealth);
+  } = useVideoMeeting(code, isStealth, rohamSession);
 
   // --- UI State ---
   const [showChat, setShowChat] = React.useState(false);
@@ -152,7 +154,7 @@ const MeetingRoom: React.FC = () => {
   }, [meetingState]);
 
   React.useEffect(() => {
-      if (user?.subscriptionTier !== SubscriptionTier.Premium && meetingState === 'connected') {
+      if (!rohamSession && user?.subscriptionTier !== SubscriptionTier.Premium && meetingState === 'connected') {
            const timer = setInterval(() => {
                setTimeLeft(p => {
                    if (p === 300) setShowTimeWarning(true);
@@ -162,14 +164,14 @@ const MeetingRoom: React.FC = () => {
            }, 1000);
            return () => clearInterval(timer);
       }
-  }, [meetingState, user, controls]);
+  }, [meetingState, user, controls, rohamSession]);
 
   React.useEffect(() => {
     if (showChat) chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, showChat]);
   
   React.useEffect(() => {
-      if ((meetingState === 'setup' || showSettingsModal) && !mediaLoading) {
+      if (((!rohamSession && meetingState === 'setup') || showSettingsModal) && !mediaLoading) {
           const timeout = setTimeout(handleApplySettings, 500);
           return () => clearTimeout(timeout);
       }
@@ -314,16 +316,16 @@ const MeetingRoom: React.FC = () => {
              </div>
              <div className="flex flex-col items-center md:items-start space-y-6 max-w-sm w-full">
                 <div className="text-center md:text-left space-y-2">
-                    <h2 className="text-2xl sm:text-3xl font-normal text-white">{isStealth ? "Ready to spy?" : "Ready to join?"}</h2>
-                    <p className="text-gray-400 text-sm">No one else is here yet</p>
+                    <h2 className="text-2xl sm:text-3xl font-normal text-white">{rohamSession ? "ورود به جلسه رهام" : isStealth ? "Ready to spy?" : "Ready to join?"}</h2>
+                    <p className="text-gray-400 text-sm">{rohamSession ? rohamSession.name : "No one else is here yet"}</p>
                 </div>
                 <div className="flex flex-col gap-3 w-full">
                     <button onClick={connectToRoom} disabled={mediaLoading || (permissionError && !isStealth)} className={`px-8 py-3 rounded-full font-medium transition-all shadow-lg transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${isStealth ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-[#8ab4f8] hover:bg-[#aecbfa] text-[#202124]'}`}>
-                        {mediaLoading ? "Initializing..." : (isStealth ? "Join Stealth Mode" : "Join now")}
+                        {rohamSession ? (mediaLoading ? "در حال آماده‌سازی…" : "ورود به جلسه") : mediaLoading ? "Initializing..." : (isStealth ? "Join Stealth Mode" : "Join now")}
                     </button>
                     {!isStealth && (
                          <button onClick={() => setShowSettingsModal(true)} className="flex items-center justify-center gap-2 text-[#8ab4f8] hover:bg-[#8ab4f8]/10 py-2 rounded-full font-medium transition-colors border border-[#5f6368]">
-                             <MonitorUp size={18} /> Check audio & video
+                             <MonitorUp size={18} /> {rohamSession ? "بررسی صدا و تصویر" : "Check audio & video"}
                          </button>
                     )}
                 </div>
@@ -359,10 +361,14 @@ const MeetingRoom: React.FC = () => {
       );
   }
 
+  if (rohamSession && ['knocking', 'joining', 'error', 'locked', 'kicked'].includes(meetingState)) {
+      const status = meetingState === 'knocking' ? 'در انتظار پذیرش دبیر جلسه…' : meetingState === 'joining' ? 'در حال ورود…' : 'ارتباط جلسه قطع شد. برای ورود دوباره به رهام برگردید.';
+      return <main dir="rtl" className="h-screen bg-[#202124] flex items-center justify-center flex-col gap-4 text-white"><p role="status">{status}</p><a href="https://roham.ripfo.ir/" className="text-blue-300 underline">بازگشت به رهام</a></main>;
+  }
   if (meetingState === 'knocking') return <div className="h-screen bg-[#202124] flex items-center justify-center text-white flex-col gap-4"><Loader2 className="w-12 h-12 animate-spin text-blue-400"/><p>Waiting for host to let you in...</p></div>;
   if (meetingState === 'joining') return <div className="h-screen bg-[#202124] flex items-center justify-center text-white"><Loader2 className="animate-spin mr-2"/> Joining...</div>;
   if (meetingState === 'error') return <div className="h-screen bg-[#202124] flex items-center justify-center text-red-500">Connection Failed</div>;
-  if (meetingState === 'locked' || meetingState === 'kicked') return <div className="h-screen bg-[#202124] flex items-center justify-center text-white flex-col gap-4"><Ban className="w-12 h-12 text-red-500"/> <p>{meetingState === 'locked' ? 'Meeting Locked' : 'You were removed'}</p> <button onClick={()=>navigate('/')} className="bg-blue-600 px-4 py-2 rounded">Home</button></div>;
+  if (meetingState === 'locked' || meetingState === 'kicked') return <div className="h-screen bg-[#202124] flex items-center justify-center text-white flex-col gap-4"><Ban className="w-12 h-12 text-red-500"/> <p>{meetingState === 'locked' ? 'Meeting Locked' : 'You were removed'}</p> <button onClick={()=>rohamSession ? location.assign('https://roham.ripfo.ir/') : navigate('/')} className="bg-blue-600 px-4 py-2 rounded">Home</button></div>;
 
   const isChatDisabledForMe = chatSettings.isChatDisabled && !isHost && !isUserAdmin;
 

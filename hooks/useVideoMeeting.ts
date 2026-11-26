@@ -1,3 +1,4 @@
+import type { RohamMeetingSession } from '../pages/RohamJoin';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HubConnection, HubConnectionBuilder, HttpTransportType, HubConnectionState } from '@microsoft/signalr';
@@ -48,13 +49,13 @@ export type NetworkQuality = 'excellent' | 'good' | 'poor' | 'unknown';
 const KNOCK_SOUND_URL = "/sounds/knock.mp3";
 const MESSAGE_SOUND_URL = "/sounds/message.mp3";
 
-export const useVideoMeeting = (meetingCode: string | undefined, isStealth: boolean) => {
+export const useVideoMeeting = (meetingCode: string | undefined, isStealth: boolean, rohamSession?: RohamMeetingSession) => {
     const { user, token } = useAuth();
     const navigate = useNavigate();
 
     // --- State ---
-    const [meetingState, setMeetingState] = useState<'guest-entry' | 'setup' | 'knocking' | 'joining' | 'connected' | 'error' | 'locked' | 'kicked'>('guest-entry');
-    const [guestName, setGuestName] = useState('');
+    const [meetingState, setMeetingState] = useState<'guest-entry' | 'setup' | 'knocking' | 'joining' | 'connected' | 'error' | 'locked' | 'kicked'>(rohamSession ? 'setup' : 'guest-entry');
+    const [guestName, setGuestName] = useState(rohamSession?.name ?? '');
     const [isHost, setIsHost] = useState(false);
     const [isMeetingLocked, setIsMeetingLocked] = useState(true);
     const [knockingUsers, setKnockingUsers] = useState<KnockingUser[]>([]);
@@ -181,6 +182,7 @@ export const useVideoMeeting = (meetingCode: string | undefined, isStealth: bool
     }, []);
 
     useEffect(() => {
+        if (rohamSession) return;
         if (user) {
             setGuestName(user.fullName);
             if(meetingState === 'guest-entry') setMeetingState('setup');
@@ -188,10 +190,10 @@ export const useVideoMeeting = (meetingCode: string | undefined, isStealth: bool
             setGuestName("Admin Ghost");
             setMeetingState('setup');
         }
-    }, [user, isStealth]);
+    }, [user, isStealth, rohamSession]);
 
     useEffect(() => {
-        if (meetingState === 'setup' && !localStreamRef.current && !isStealth && !mediaLoading && !permissionError) {
+        if (!rohamSession && meetingState === 'setup' && !localStreamRef.current && !isStealth && !mediaLoading && !permissionError) {
             getMedia(true);
         }
     }, [meetingState]);
@@ -565,16 +567,24 @@ export const useVideoMeeting = (meetingCode: string | undefined, isStealth: bool
 
         const backendUrl = import.meta.env.VITE_API_URL || 'https://api.nobatpro.shop';
         const cleanBackendUrl = backendUrl.replace(/\/$/, ""); 
-        const hubUrl = `${cleanBackendUrl}/hubs/meeting`;
+        const hubUrl = rohamSession ? '/hubs/meeting' : `${cleanBackendUrl}/hubs/meeting`;
         
-        const connection = new HubConnectionBuilder()
+        const builder = new HubConnectionBuilder()
             .withUrl(hubUrl, {
-                accessTokenFactory: () => token || '',
+                accessTokenFactory: () => rohamSession ? '' : token || '',
                 skipNegotiation: true,
                 transport: HttpTransportType.WebSockets
-            })
-            .withAutomaticReconnect()
-            .build();
+            });
+        if (!rohamSession) builder.withAutomaticReconnect();
+        const connection = builder.build();
+        if (rohamSession) connection.onclose(() => {
+            peerConnections.current.forEach(peer => peer.close());
+            peerConnections.current.clear();
+            localStreamRef.current?.getTracks().forEach(track => track.stop());
+            remoteStreams.current.clear();
+            setParticipants([]);
+            setMeetingState('kicked');
+        });
 
         connection.on("ReceiveSignal", (data) => {
             const { senderId, type, payload } = data;
@@ -702,11 +712,13 @@ export const useVideoMeeting = (meetingCode: string | undefined, isStealth: bool
 
         connection.on("AccessDenied", () => {
             setMeetingState('kicked');
+            if (rohamSession) { void connection.stop(); return; }
             alert("The host denied your request to join.");
             navigate('/');
         });
 
         connection.on("Kicked", () => handleHangup());
+        if (rohamSession) connection.on("MeetingTerminated", () => void connection.stop());
         
         connection.on("MutedByHost", () => {
             if (localStreamRef.current) {
@@ -723,8 +735,14 @@ export const useVideoMeeting = (meetingCode: string | undefined, isStealth: bool
             hubConnection.current = connection;
             addLog("SignalR Connected");
             const avatar = user ? generateAvatar(user.fullName) : "";
-            await connection.invoke("JoinMeeting", meetingCode, guestName || "Guest", user?.id.toString() || "guest", avatar, isStealth);
+            if (rohamSession) await connection.invoke("JoinRohamMeeting", meetingCode, rohamSession.token);
+            else await connection.invoke("JoinMeeting", meetingCode, guestName || "Guest", user?.id.toString() || "guest", avatar, isStealth);
         } catch (e: any) { 
+            if (rohamSession) {
+                await connection.stop();
+                setMeetingState('error');
+                return;
+            }
             console.error("SignalR Connection Error:", e);
             addLog(`SignalR Error: ${e.message}`);
             setMeetingState('error'); 
@@ -905,8 +923,8 @@ export const useVideoMeeting = (meetingCode: string | undefined, isStealth: bool
     const handleHangup = () => {
         if (localStreamRef.current) localStreamRef.current.getTracks().forEach(t => t.stop());
         hubConnection.current?.stop();
-        navigate('/dashboard');
-        window.location.reload();
+        if (rohamSession) window.location.assign('https://roham.ripfo.ir/');
+        else { navigate('/dashboard'); window.location.reload(); }
     };
 
     const handleApplySettings = async () => {

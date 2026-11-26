@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Mic, MicOff, Video, VideoOff, PhoneOff, MonitorUp, MessageSquare, Users, Hand, Settings, Lock, AlertCircle, Captions } from 'lucide-react';
+import { Mic, MicOff, Video, VideoOff, PhoneOff, MonitorUp, MessageSquare, Users, Hand, Settings, Lock, AlertCircle, MessageSquareText } from 'lucide-react';
 
 interface MeetingControlsProps {
   isMuted: boolean;
@@ -103,8 +103,8 @@ const MeetingControls: React.FC<MeetingControlsProps> = ({
         <ControlBtn 
             isActive={isCaptionsEnabled}
             onClick={onToggleCaptions}
-            activeIcon={<Captions size={20} />}
-            inactiveIcon={<Captions size={20} />}
+            activeIcon={<MessageSquareText size={20} />}
+            inactiveIcon={<MessageSquareText size={20} />}
             activeClass="bg-[#a8c7fa] text-[#0b57d0] shadow-[0_0_10px_rgba(168,199,250,0.4)]"
             inactiveClass="bg-[#3c4043] hover:bg-[#434649] text-white"
             tooltip={isCaptionsEnabled ? "Turn off captions" : "Turn on captions"}
